@@ -1,8 +1,72 @@
 """Cat-sofa illustration: an innocent cat beside a scratched sofa.
 Pillow procedural drawing, 2x supersampled, output entry.png (1200x900).
 """
-from PIL import Image, ImageDraw
-import math, random
+import math, os, random, struct, sys, zlib
+
+def output_paths():
+    paths = []
+    if os.path.isdir("/output"):
+        paths.append("/output/entry.png")
+    paths.append(os.path.join(os.getcwd(), "entry.png"))
+    paths.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png"))
+    seen, out = set(), []
+    for x in paths:
+        if x not in seen:
+            seen.add(x); out.append(x)
+    return out
+
+def save_bytes(data):
+    errors = []
+    for path in output_paths():
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+            print("wrote", path, len(data))
+            return path
+        except OSError as e:
+            errors.append(f"{path}: {e}")
+    raise SystemExit("could not write entry.png: " + "; ".join(errors))
+
+def stdlib_png():
+    """Fallback when Pillow is absent: pure-stdlib 1200x900 scene."""
+    W, H = 1200, 900
+    rows = []
+    def inside_ellipse(x, y, cx, cy, rx, ry):
+        return ((x-cx)/rx)**2 + ((y-cy)/ry)**2 <= 1
+    for y in range(H):
+        row = bytearray()
+        for x in range(W):
+            r, g, b = (247, 232, 205) if y < 610 else (196, 144, 98)
+            if 150 <= x <= 1080 and 700 <= y <= 865: r, g, b = 214, 96, 84
+            if 180 <= x <= 830 and 300 <= y <= 690: r, g, b = 38, 122, 124
+            if 235 <= x <= 775 and 505 <= y <= 610: r, g, b = 72, 162, 160
+            if 150 <= x <= 265 and 410 <= y <= 685: r, g, b = 27, 94, 97
+            if 745 <= x <= 860 and 410 <= y <= 685: r, g, b = 27, 94, 97
+            for i in range(4):
+                if abs((x - 778 - i*15) + (y-452)*0.27) < 3 and 452 <= y <= 548:
+                    r, g, b = 232, 222, 190
+            if inside_ellipse(x, y, 985, 610, 105, 95): r, g, b = 240, 160, 76
+            if inside_ellipse(x, y, 985, 390, 92, 85): r, g, b = 240, 160, 76
+            if inside_ellipse(x, y, 945, 375, 24, 32) or inside_ellipse(x, y, 1025, 375, 24, 32):
+                r, g, b = 255, 255, 255
+            if inside_ellipse(x, y, 952, 368, 11, 20) or inside_ellipse(x, y, 1032, 368, 11, 20):
+                r, g, b = 22, 28, 24
+            row += bytes((r, g, b))
+        rows.append(b"\x00" + bytes(row))
+    raw = b"".join(rows)
+    def chunk(kind, data):
+        c = struct.pack(">I", len(data)) + kind + data
+        return c + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    ihdr = struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    save_bytes(stdlib_png())
+    sys.exit(0)
+
 
 S = 2  # supersample factor
 W, H = 1200 * S, 900 * S
@@ -203,5 +267,8 @@ ell((872, 742, 912, 766), fill=(255, 252, 246, 235))   # stuffing puff
 ell((888, 730, 918, 754), fill=(255, 252, 246, 235))
 
 out = img.resize((1200, 900), Image.LANCZOS)
-out.save("entry.png")
-print("wrote entry.png", out.size)
+import io
+buf = io.BytesIO()
+out.save(buf, format="PNG")
+save_bytes(buf.getvalue())
+print("entry.png", out.size)
